@@ -1565,9 +1565,9 @@ MarshalHandleHeader *marshal_transform_memory_to_marshal(char *layout, void *inp
 	MarshalHandleHeader	*h;
 	boolean transfer;
 	h = marshal_parser_from_c_code(layout, 0, TRUE);
-	marshal_print(h, NULL, FALSE);
 	if(h != NULL)
 	{
+		marshal_print(h, NULL, FALSE);
 		ops = marshal_transform_create_internal(h, h, instruction_buffer, TRUE, FALSE);
 		if(ops != NULL)
 		{

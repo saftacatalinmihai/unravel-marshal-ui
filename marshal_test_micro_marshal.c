@@ -1,6 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
-#include <C:\Mergesource\marshal_test_micro_marshal.h>
+#include "marshal_test_micro_marshal.h"
 #define FALSE 0
 #define TRUE !FALSE
 #define MARSHAL_TEST_MICRO_HEADER_SIZE 187

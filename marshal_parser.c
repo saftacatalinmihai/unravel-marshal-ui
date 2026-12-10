@@ -860,6 +860,7 @@ boolean marshal_parser(char *text, MarshalParseBuffers *buffers)
 			m->id = NULL;
 			m->included = MARSHAL_PMI_INCLUDE;
 			m->member_count = 1;
+			m->completed = TRUE;
 			m->indirection_expressions = NULL;
 
 		} else

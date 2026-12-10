@@ -1,0 +1,49 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Hot reload (make hot)",
+            "type": "shell",
+            "command": "make",
+            "args": ["hot"],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": ["$gcc"],
+            "detail": "Rebuild libmarshal_app.so for live hot reload"
+        },
+        {
+            "label": "Build marshal_raylib_ui",
+            "type": "shell",
+            "command": "make",
+            "args": ["-j", "ui"],
+            "group": "build",
+            "problemMatcher": ["$gcc"],
+            "detail": "Compile hot-reload host + libmarshal_app.so"
+        },
+        {
+            "label": "Build marshal_test_demo",
+            "type": "shell",
+            "command": "make",
+            "args": ["-j", "build/marshal_test_demo"],
+            "group": "build",
+            "problemMatcher": ["$gcc"],
+            "detail": "Compile marshal_test_demo"
+        },
+        {
+            "label": "Run marshal_raylib_ui",
+            "type": "shell",
+            "command": "make",
+            "args": ["run-ui"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Clean build",
+            "type": "shell",
+            "command": "make",
+            "args": ["clean"],
+            "problemMatcher": []
+        }
+    ]
+}
