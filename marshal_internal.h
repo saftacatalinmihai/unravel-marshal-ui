@@ -457,12 +457,12 @@ typedef enum{
 }MarshalPackAllocationOffsets;
 
 #define MARSHAL_PACK_ALLOCATION_HEADER_SIZE(d) (MARSHAL_PAO_DIM_START + ((((d)[MARSHAL_PAO_HEADER] >> 5) & 7) << 2))
-#define MARSHAL_PACK_ALLOCATION_UNPACK_SIZE_GET(d) (MARSHAL_PACK_ALLOCATION_HEADER_SIZE(d) + ((size_t)((d)[MARSHAL_PAO_SIZE_START]) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 1]) << 8) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 2]) << 16) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 3]) << 24) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 4]) << 32)))
+#define MARSHAL_PACK_ALLOCATION_UNPACK_SIZE_GET(d) (MARSHAL_PACK_ALLOCATION_HEADER_SIZE(d) + ((size_t)((d)[MARSHAL_PAO_SIZE_START]) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 1]) << 8) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 2]) << 16) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 3]) << 24) | (size_t)((uint64)((d)[MARSHAL_PAO_SIZE_START + 4]) << 32)))
 #define MARSHAL_PACK_ALLOCATION_PACK_SIZE_GET(content_size, folds_count) (MARSHAL_PAO_DIM_START + (content_size) + ((folds_count) << 2))
 #define MARSHAL_PACK_ALLOCATION_ID_GET(d) ((MarshalAllocationID)((d)[MARSHAL_PAO_ALLOCATION_ID_START]) | ((MarshalAllocationID)((d)[MARSHAL_PAO_ALLOCATION_ID_START + 1]) << 8) | ((MarshalAllocationID)((d)[MARSHAL_PAO_ALLOCATION_ID_START + 2]) << 16) | ((MarshalAllocationID)((d)[MARSHAL_PAO_ALLOCATION_ID_START + 3]) << 24))
 #define MARSHAL_PACK_ALLOCATION_TYPE_GET(d) ((MarshalTypeID)((d)[MARSHAL_PAO_TYPE_LOW]) | ((MarshalTypeID)((d)[MARSHAL_PAO_TYPE_HIGH]) << 8))
 #define MARSHAL_PACK_ALLOCATION_FOLDS_GET(d) (((d)[MARSHAL_PAO_HEADER] >> 5) & 7)
-#define MARSHAL_PACK_ALLOCATION_CONTENT_SIZE_GET(d) (((size_t)((d)[MARSHAL_PAO_SIZE_START]) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 1]) << 8) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 2]) << 16) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 3]) << 24) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 4]) << 32)))
+#define MARSHAL_PACK_ALLOCATION_CONTENT_SIZE_GET(d) (((size_t)((d)[MARSHAL_PAO_SIZE_START]) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 1]) << 8) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 2]) << 16) | ((size_t)((d)[MARSHAL_PAO_SIZE_START + 3]) << 24) | (size_t)((uint64)((d)[MARSHAL_PAO_SIZE_START + 4]) << 32)))
 
 extern uint8 *marshal_pack_allocation_pack(uint8 *buffer, size_t content_size, MarshalTypeID type, MarshalAllocationID allocation_id, uint32 *dimensions, uint dimensions_count);
 extern void	marshal_pack_allocation_pack_size_only(uint8 *buffer, size_t content_size);

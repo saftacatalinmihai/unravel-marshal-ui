@@ -352,7 +352,7 @@ boolean marshal_micro_gen(MarshalHandleHeader *h, char *file_name, char *header_
 		fprintf(params.file, "\tbuffer[%u + 1] = (unsigned char)((content_size >> 8) & 0xFF);\n", MARSHAL_PAO_SIZE_START);
 		fprintf(params.file, "\tbuffer[%u + 2] = (unsigned char)((content_size >> 16) & 0xFF);\n", MARSHAL_PAO_SIZE_START);
 		fprintf(params.file, "\tbuffer[%u + 3] = (unsigned char)((content_size >> 24) & 0xFF);\n", MARSHAL_PAO_SIZE_START);
-		fprintf(params.file, "\tbuffer[%u + 4] = (unsigned char)((content_size >> 32) & 0xFF);\n", MARSHAL_PAO_SIZE_START);
+		fprintf(params.file, "\tbuffer[%u + 4] = (unsigned char)(((unsigned long long)content_size >> 32) & 0xFF);\n", MARSHAL_PAO_SIZE_START);
 		fprintf(params.file, "\tbuffer[%u + 0] = (unsigned char)(allocation_id & 0xFF);\n", MARSHAL_PAO_ALLOCATION_ID_START);
 		fprintf(params.file, "\tbuffer[%u + 1] = (unsigned char)((allocation_id >> 8) & 0xFF);\n", MARSHAL_PAO_ALLOCATION_ID_START);
 		fprintf(params.file, "\tbuffer[%u + 2] = (unsigned char)((allocation_id >> 16) & 0xFF);\n", MARSHAL_PAO_ALLOCATION_ID_START);
@@ -375,7 +375,7 @@ boolean marshal_micro_gen(MarshalHandleHeader *h, char *file_name, char *header_
 		fprintf(params.file, "\t\t\t(((size_t)data[%u]) << 8) |\n", (uint)MARSHAL_PAO_SIZE_START + 1);
 		fprintf(params.file, "\t\t\t(((size_t)data[%u]) << 16) |\n", (uint)MARSHAL_PAO_SIZE_START + 2);
 		fprintf(params.file, "\t\t\t(((size_t)data[%u]) << 24) |\n", (uint)MARSHAL_PAO_SIZE_START + 3);
-		fprintf(params.file, "\t\t\t(((size_t)data[%u]) << 32);\n", (uint)MARSHAL_PAO_SIZE_START + 4);
+		fprintf(params.file, "\t\t\t(size_t)(((unsigned long long)data[%u]) << 32);\n", (uint)MARSHAL_PAO_SIZE_START + 4);
 		fprintf(params.file, "\t\tpointer = ((uint32)data[%u]) |\n", (uint)MARSHAL_PAO_ALLOCATION_ID_START);
 		fprintf(params.file, "\t\t\t(((uint32)data[%u]) << 8) |\n", (uint)MARSHAL_PAO_ALLOCATION_ID_START + 1);
 		fprintf(params.file, "\t\t\t(((uint32)data[%u]) << 16) |\n", (uint)MARSHAL_PAO_ALLOCATION_ID_START + 2);
