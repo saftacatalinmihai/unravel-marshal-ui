@@ -932,8 +932,8 @@ MarshalAccessReturnCode	marshal_enum_slot_set_create(MarshalHandleHeader *h, Mar
 	MarshalStructMember create;
 	create.unit = 0;
 	create.comment = NULL;
-	;
-	;
+	create.has_default = FALSE;
+	create.has_range = FALSE;
 	create.vector = 1;
 	create.type = type;
 	return marshal_member_access_enum_slot(h, name, allocation_id, 0, type, &slot, TRUE, &create);
@@ -946,7 +946,7 @@ MarshalAccessReturnCode	marshal_enum_slot_set_create_detailed(MarshalHandleHeade
 	create.comment = comment;
 	if(create.has_default = (default_slot != 0))
 		create.default_value.uint8_type[0] = default_slot;
-	create.has_range;
+	create.has_range = FALSE;
 	create.vector = 1;
 	create.type = type;
 	return marshal_member_access_enum_slot(h, name, allocation_id, 0, type, &slot, TRUE, &create);
@@ -1014,8 +1014,8 @@ MarshalAccessReturnCode	marshal_enum_slot_index_set_create(MarshalHandleHeader *
 	MarshalStructMember create;
 	create.unit = 0;
 	create.comment = NULL;
-	;
-	;
+	create.has_default = FALSE;
+	create.has_range = FALSE;
 	create.vector = 1;
 	create.type = type;
 	return marshal_member_access_enum_slot(h, name, allocation_id, index, type, &slot, TRUE, &create);
@@ -1028,7 +1028,7 @@ MarshalAccessReturnCode	marshal_enum_slot_index_set_create_detailed(MarshalHandl
 	create.comment = comment;
 	if(create.has_default = (default_slot != 0))
 		create.default_value.uint8_type[0] = default_slot;
-	create.has_range;
+	create.has_range = FALSE;
 	create.vector = 1;
 	create.type = type;
 	return marshal_member_access_enum_slot(h, name, allocation_id, index, type, &slot, TRUE, &create);
@@ -1096,8 +1096,8 @@ MarshalAccessReturnCode	marshal_enum_slot_root_set_create(MarshalHandleHeader *h
 	MarshalStructMember create;
 	create.unit = 0;
 	create.comment = NULL;
-	;
-	;
+	create.has_default = FALSE;
+	create.has_range = FALSE;
 	create.vector = 1;
 	create.type = type;
 	return marshal_member_access_enum_slot(h, name, MARSHAL_ALLOCATION_ROOT_ID, 0, type, &slot, TRUE, &create);
@@ -1110,7 +1110,7 @@ MarshalAccessReturnCode	marshal_enum_slot_root_set_create_detailed(MarshalHandle
 	create.comment = comment;
 	if(create.has_default = (default_slot != 0))
 		create.default_value.uint8_type[0] = default_slot;
-	create.has_range;
+	create.has_range = FALSE;
 	create.vector = 1;
 	create.type = type;
 	return marshal_member_access_enum_slot(h, name, MARSHAL_ALLOCATION_ROOT_ID, 0, type, &slot, TRUE, &create);

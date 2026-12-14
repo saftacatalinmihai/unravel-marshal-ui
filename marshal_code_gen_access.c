@@ -638,15 +638,15 @@ void marshal_code_gen_acces_enum_func(FILE *file, boolean root, boolean index, b
 				fprintf(file, "\tcreate.comment = comment;\n");
 				fprintf(file, "\tif(create.has_default = (default_slot != 0))\n");
 				fprintf(file, "\t\tcreate.default_value.uint8_type[0] = default_slot;\n");
-				fprintf(file, "\tcreate.has_range;\n");
+				fprintf(file, "\tcreate.has_range = FALSE;\n");
 				fprintf(file, "\tcreate.vector = 1;\n");
 				fprintf(file, "\tcreate.type = type;\n");
 			} else
 			{
 				fprintf(file, "\tcreate.unit = 0;\n");
 				fprintf(file, "\tcreate.comment = NULL;\n");
-				fprintf(file, "\t;\n");
-				fprintf(file, "\t;\n");
+				fprintf(file, "\tcreate.has_default = FALSE;\n");
+				fprintf(file, "\tcreate.has_range = FALSE;\n");
 				fprintf(file, "\tcreate.vector = 1;\n");
 				fprintf(file, "\tcreate.type = type;\n");
 			}

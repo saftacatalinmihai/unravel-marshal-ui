@@ -342,7 +342,8 @@ typedef enum{
 
 //#define MARSHAL_STRUCT_MEMBER_TYPE(d) ((((uint32)(d)[MARSHAL_MPLO_TYPE_LOW] >> 6) & 3) | (((uint32)(d)[MARSHAL_MPLO_TYPE_HIGH] << 2)))
 //#define MARSHAL_STRUCT_MEMBER_TYPE_WRITE(d, t) do{(d)[MARSHAL_MPLO_TYPE_LOW] = ((d)[MARSHAL_MPLO_TYPE_LOW] & ~(3 << 6)) | ((((t)) & 3) << 6); (d)[MARSHAL_MPLO_TYPE_HIGH] = (t) >> 2;}while(FALSE)
-#define MARSHAL_STRUCT_MEMBER_SIZE(d)  ((size_t)(d)[MARSHAL_MPLO_MEMBER_SIZE] | (((size_t)(d)[MARSHAL_MPLO_MEMBER_SIZE] << (8 - MARSHAL_MPEB_EXTENDED_MEMBER_SIZE)) & (3 << 8)))
+/* Bits 8-9 of the size are packed into the HEADER byte (see marshal_member_pack), so read them from there. */
+#define MARSHAL_STRUCT_MEMBER_SIZE(d)  ((size_t)(d)[MARSHAL_MPLO_MEMBER_SIZE] | (((size_t)(d)[MARSHAL_MPLO_HEADER] << (8 - MARSHAL_MPEB_EXTENDED_MEMBER_SIZE)) & (3 << 8)))
 #define MARSHAL_STRUCT_MEMBER_SIZE_OF(d)  ((size_t)((d)[MARSHAL_MPLO_VECTOR]) + 1)
 #define MARSHAL_STRUCT_MEMBER_MIN_SIZE (3 + 4)
 
