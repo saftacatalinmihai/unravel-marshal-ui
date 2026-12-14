@@ -17,7 +17,7 @@ uint8 *marshal_pack_allocation_pack(uint8 *buffer, size_t content_size, MarshalT
 	buffer[MARSHAL_PAO_SIZE_START + 1] = (uint8)((content_size >> 8) & 0xFF);
 	buffer[MARSHAL_PAO_SIZE_START + 2] = (uint8)((content_size >> 16) & 0xFF);
 	buffer[MARSHAL_PAO_SIZE_START + 3] = (uint8)((content_size >> 24) & 0xFF);
-	buffer[MARSHAL_PAO_SIZE_START + 4] = (uint8)((content_size >> 32) & 0xFF);
+	buffer[MARSHAL_PAO_SIZE_START + 4] = (uint8)(((uint64)content_size >> 32) & 0xFF);
 	buffer[MARSHAL_PAO_ALLOCATION_ID_START + 0] = (uint8)(allocation_id & 0xFF);
 	buffer[MARSHAL_PAO_ALLOCATION_ID_START + 1] = (uint8)((allocation_id >> 8) & 0xFF);
 	buffer[MARSHAL_PAO_ALLOCATION_ID_START + 2] = (uint8)((allocation_id >> 16) & 0xFF);
@@ -40,7 +40,7 @@ void marshal_pack_allocation_pack_size_only(uint8 *buffer, size_t content_size)
 	buffer[MARSHAL_PAO_SIZE_START + 1] = (uint8)((content_size >> 8) & 0xFF);
 	buffer[MARSHAL_PAO_SIZE_START + 2] = (uint8)((content_size >> 16) & 0xFF);
 	buffer[MARSHAL_PAO_SIZE_START + 3] = (uint8)((content_size >> 24) & 0xFF);
-	buffer[MARSHAL_PAO_SIZE_START + 4] = (uint8)((content_size >> 32) & 0xFF);
+	buffer[MARSHAL_PAO_SIZE_START + 4] = (uint8)(((uint64)content_size >> 32) & 0xFF);
 }
 
 
