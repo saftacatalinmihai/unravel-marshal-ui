@@ -153,7 +153,86 @@ typedef struct {
     FloatText   floats[MAX_FLOAT_TXT];
 } GameState;
 
-static GameState g = { 0 };
+#define MAX_BEAT_RINGS 12
+#define AUDIO_SCOPE_N  128
+
+typedef struct {
+    bool  alive;
+    float radius;
+    float max_radius;
+    float alpha;
+    float thickness;
+    Color col;
+} BeatRing;
+
+typedef struct {
+    float    kick;
+    float    snare;
+    float    hat;
+    float    lead;
+    float    arp;
+    float    bass;
+    float    crash;
+    float    energy;
+    int      step;
+    int      section;
+    float    scope[AUDIO_SCOPE_N];
+    BeatRing rings[MAX_BEAT_RINGS];
+} AudioReact;
+
+static GameState  g = { 0 };
+static AudioReact g_audio = { 0 };
+
+static void spawn_beat_ring(float start_r, float max_r, float thickness, Color col)
+{
+    for (int i = 0; i < MAX_BEAT_RINGS; i++)
+    {
+        if (!g_audio.rings[i].alive)
+        {
+            g_audio.rings[i].alive = true;
+            g_audio.rings[i].radius = start_r;
+            g_audio.rings[i].max_radius = max_r;
+            g_audio.rings[i].alpha = 1.0f;
+            g_audio.rings[i].thickness = thickness;
+            g_audio.rings[i].col = col;
+            break;
+        }
+    }
+}
+
+static void update_and_draw_beat_rings(Vector2 center, float dt)
+{
+    for (int i = 0; i < MAX_BEAT_RINGS; i++)
+    {
+        BeatRing *r = &g_audio.rings[i];
+        if (!r->alive) continue;
+        r->radius += (r->max_radius - r->radius) * fminf(dt * 4.5f, 1.0f) + 90.0f * dt;
+        r->alpha = mrui_clampf(1.0f - (r->radius / r->max_radius), 0.0f, 1.0f);
+        if (r->radius >= r->max_radius || r->alpha <= 0.01f)
+        {
+            r->alive = false;
+            continue;
+        }
+        Color c = r->col;
+        c.a = (unsigned char)(155.0f * r->alpha * r->alpha);
+        DrawRing(center, r->radius - r->thickness * 0.5f, r->radius + r->thickness * 0.5f, 0.0f, 360.0f, 64, c);
+    }
+}
+
+static void draw_circular_oscilloscope(Vector2 center, float base_r, float amp, Color col)
+{
+    Vector2 prev = { 0 };
+    for (int i = 0; i <= AUDIO_SCOPE_N; i++)
+    {
+        int idx = i % AUDIO_SCOPE_N;
+        float theta = ((float)i / (float)AUDIO_SCOPE_N) * 2.0f * PI;
+        float r = base_r + g_audio.scope[idx] * amp;
+        Vector2 pt = { center.x + cosf(theta) * r, center.y + sinf(theta) * r };
+        if (i > 0)
+            DrawLineEx(prev, pt, 1.4f, col);
+        prev = pt;
+    }
+}
 
 /* ---------- Marshal Config Schema (shared between Visualizer & Game) ---------- */
 
@@ -895,12 +974,13 @@ static void draw_visualizer_screen(AppState *state, int sw, int sh)
         DrawCircleV((Vector2){ sx, sy }, 1.0f + bz * 1.5f, sc);
     }
 
-    /* 2. Polar radar grid */
+    /* 2. Polar radar grid (flashes subtly on snare/kick) */
     if (show_grid)
     {
-        Color gc = { 26, 36, 52, 150 };
+        unsigned char ga = (unsigned char)mrui_clampf(135.0f + g_audio.snare * 75.0f + g_audio.kick * 40.0f, 0.0f, 255.0f);
+        Color gc = { 28, 42, 62, ga };
         for (float rr = 60.0f; rr < fmaxf((float)sw, (float)sh) * 0.65f; rr += 60.0f)
-            DrawCircleLines((int)center.x, (int)center.y, rr, gc);
+            DrawCircleLines((int)center.x, (int)center.y, rr + g_audio.kick * 4.0f, gc);
         for (int a = 0; a < 12; a++)
         {
             float rad = (float)a * (PI / 6.0f);
@@ -909,10 +989,14 @@ static void draw_visualizer_screen(AppState *state, int sw, int sh)
         }
     }
 
-    /* 3. Inner Harmonic Rose Wave */
+    /* Expanding audio-reactive beat shockwave rings */
+    update_and_draw_beat_rings(center, GetFrameTime());
+
+    /* 3. Inner Harmonic Rose Wave (swells with lead & bass!) */
     if (show_wave && wave_freq > 0 && wave_amp > 2.0f)
     {
         const int segs = 140;
+        float live_wave_amp = wave_amp * (1.0f + g_audio.lead * 0.26f + g_audio.kick * 0.14f);
         for (int layer = 0; layer < 2; layer++)
         {
             float phase = state->sim_time * (layer == 0 ? 1.4f : -0.9f);
@@ -922,83 +1006,98 @@ static void draw_visualizer_screen(AppState *state, int sw, int sh)
             {
                 float t = (float)s / (float)segs;
                 float theta = t * 2.0f * PI;
-                float rr = wave_amp * scale * (0.62f + 0.38f * sinf((float)wave_freq * theta + phase));
+                float rr = live_wave_amp * scale * (0.62f + 0.38f * sinf((float)wave_freq * theta + phase));
                 Vector2 pt = { center.x + cosf(theta) * rr, center.y + sinf(theta) * rr };
                 if (s > 0)
                 {
-                    Color wc = rainbow ? ColorFromHSV(fmodf(base_hsv.x + t * 360.0f + layer * 120.0f, 360.0f), 0.75f, 0.95f) : base_col;
-                    wc.a = (layer == 0) ? 185 : 95;
-                    DrawLineEx(prev, pt, (layer == 0) ? 2.0f : 1.2f, wc);
+                    Color wc = rainbow ? ColorFromHSV(fmodf(base_hsv.x + t * 360.0f + layer * 120.0f + g_audio.section * 22.0f, 360.0f), 0.78f, 0.98f) : base_col;
+                    wc.a = (unsigned char)mrui_clampf((layer == 0 ? 170.0f : 90.0f) + g_audio.lead * 85.0f, 0.0f, 255.0f);
+                    DrawLineEx(prev, pt, (layer == 0 ? 1.8f + g_audio.lead * 1.8f : 1.1f + g_audio.arp * 0.8f), wc);
                 }
                 prev = pt;
             }
         }
     }
 
-    /* 4. Primary Orbiting Nodes & Chord Web */
+    /* 4. Primary Orbiting Nodes & Chord Web (pulses on kick, ripples on arp!) */
+    float live_orbit_r = orbit_radius + g_audio.kick * 13.0f;
     Vector2 positions[128];
     Color   colors[128];
     for (int i = 0; i < count; i++)
     {
         float frac  = (float)i / (float)count;
         float angle = state->sim_time + frac * 2.0f * PI;
-        float r     = orbit_radius + sinf(state->sim_time * 1.8f + frac * 4.0f * PI) * pulse_amp;
+        float arp_bump = (i == (g_audio.step % count)) ? (g_audio.arp * 11.0f) : 0.0f;
+        float r     = live_orbit_r + sinf(state->sim_time * 1.8f + frac * 4.0f * PI) * pulse_amp + arp_bump;
         positions[i] = (Vector2){ center.x + cosf(angle) * r, center.y + sinf(angle) * r };
-        colors[i] = rainbow ? ColorFromHSV(fmodf(base_hsv.x + frac * 360.0f, 360.0f), 0.78f, 0.96f) : base_col;
+        colors[i] = rainbow ? ColorFromHSV(fmodf(base_hsv.x + frac * 360.0f + g_audio.section * 18.0f, 360.0f), 0.78f, 0.96f) : base_col;
         colors[i].a = 230;
     }
 
     if (show_trails && count >= 2)
     {
+        float snare_boost = g_audio.snare * 115.0f;
         for (int i = 0; i < count; i++)
         {
             int next  = (i + 1) % count;
             int chord = (i + count / 3) % count;
-            Color c1 = colors[i]; c1.a = 105;
-            DrawLineEx(positions[i], positions[next], 1.5f, c1);
-            c1.a = 38;
-            DrawLineEx(positions[i], positions[chord], 1.0f, c1);
-            c1.a = 25;
+            Color c1 = colors[i];
+            c1.a = (unsigned char)mrui_clampf(95.0f + snare_boost, 0.0f, 255.0f);
+            DrawLineEx(positions[i], positions[next], 1.4f + g_audio.snare * 1.6f, c1);
+            c1.a = (unsigned char)mrui_clampf(34.0f + snare_boost * 0.55f, 0.0f, 220.0f);
+            DrawLineEx(positions[i], positions[chord], 1.0f + g_audio.kick * 0.6f, c1);
+            c1.a = (unsigned char)mrui_clampf(22.0f + g_audio.kick * 45.0f, 0.0f, 180.0f);
             DrawLineEx(center, positions[i], 1.0f, c1);
         }
     }
 
-    Color orbit_glow = base_col; orbit_glow.a = 32;
-    mrui_draw_glow_ring(center, orbit_radius, 1.2f, (Color){ 72, 102, 140, 110 }, orbit_glow);
-    DrawPoly(center, 6, 12.0f, real_t * 40.0f, base_col);
-    DrawPolyLinesEx(center, 6, 15.0f, real_t * 40.0f, 1.4f, MRUI_COL_TEXT);
+    /* Live circular 8-bit oscilloscope hugging the orbit ring */
+    Color scope_col = base_col;
+    scope_col.a = (unsigned char)mrui_clampf(85.0f + g_audio.energy * 130.0f, 0.0f, 235.0f);
+    draw_circular_oscilloscope(center, live_orbit_r, 26.0f + g_audio.kick * 14.0f, scope_col);
 
-    /* 5. Outer Satellites */
+    Color orbit_glow = base_col; orbit_glow.a = (unsigned char)mrui_clampf(30.0f + g_audio.kick * 65.0f, 0.0f, 180.0f);
+    mrui_draw_glow_ring(center, live_orbit_r, 1.2f + g_audio.kick * 1.4f, (Color){ 72, 102, 140, 110 }, orbit_glow);
+    float core_r = 12.0f + g_audio.kick * 6.5f;
+    DrawPoly(center, 6, core_r, real_t * 40.0f, base_col);
+    DrawPolyLinesEx(center, 6, core_r + 3.0f, real_t * 40.0f, 1.4f + g_audio.snare, MRUI_COL_TEXT);
+
+    /* 5. Outer Satellites (pulse on snare & hat) */
     if (outer_sats > 0)
     {
         float t_out = real_t * outer_speed;
-        DrawCircleLines((int)center.x, (int)center.y, outer_radius, (Color){ 56, 82, 118, 100 });
+        float live_outer_r = outer_radius + g_audio.snare * 10.0f;
+        DrawCircleLines((int)center.x, (int)center.y, live_outer_r, (Color){ 56, 82, 118, (unsigned char)(95 + g_audio.hat * 70) });
         for (int i = 0; i < outer_sats; i++)
         {
             float frac = (float)i / (float)outer_sats;
             float ang  = t_out + frac * 2.0f * PI;
             float deg  = ang * RAD2DEG;
-            Vector2 sp = { center.x + cosf(ang) * outer_radius, center.y + sinf(ang) * outer_radius };
+            Vector2 sp = { center.x + cosf(ang) * live_outer_r, center.y + sinf(ang) * live_outer_r };
             Color sc = rainbow ? ColorFromHSV(fmodf(base_hsv.x + frac * 360.0f + 180.0f, 360.0f), 0.72f, 0.96f) : MRUI_COL_AMBER;
-            Color ac = sc; ac.a = 120;
-            DrawRing(center, outer_radius - 1.5f, outer_radius + 1.5f, deg - 9.0f, deg + 9.0f, 12, ac);
-            if (show_trails) { Color tc = sc; tc.a = 40; DrawLineEx(sp, positions[(int)(frac * count) % count], 1.0f, tc); }
-            DrawPoly(sp, 4, 8.0f, deg + 45.0f, sc);
-            DrawPolyLinesEx(sp, 4, 11.0f, deg + 45.0f, 1.2f, MRUI_COL_TEXT);
+            Color ac = sc; ac.a = (unsigned char)mrui_clampf(110.0f + g_audio.snare * 120.0f, 0.0f, 255.0f);
+            DrawRing(center, live_outer_r - 1.5f, live_outer_r + 1.5f, deg - 9.0f - g_audio.snare * 5.0f, deg + 9.0f + g_audio.snare * 5.0f, 12, ac);
+            if (show_trails) { Color tc = sc; tc.a = (unsigned char)(38 + g_audio.arp * 45); DrawLineEx(sp, positions[(int)(frac * count) % count], 1.0f, tc); }
+            float sat_sz = 8.0f + g_audio.snare * 3.5f;
+            DrawPoly(sp, 4, sat_sz, deg + 45.0f, sc);
+            DrawPolyLinesEx(sp, 4, sat_sz + 3.0f, deg + 45.0f, 1.2f, MRUI_COL_TEXT);
         }
     }
 
     for (int i = 0; i < count; i++)
     {
+        bool is_arp_step = (i == (g_audio.step % count));
         float rot = state->sim_time * 65.0f + (float)i * (360.0f / (float)count);
-        Color glow = colors[i]; glow.a = 45;
-        DrawCircleV(positions[i], blade_size * 1.35f, glow);
+        float live_sz = blade_size * (1.0f + g_audio.kick * 0.16f + (is_arp_step ? g_audio.arp * 0.30f : 0.0f));
+        Color glow = colors[i]; glow.a = (unsigned char)mrui_clampf(42.0f + (is_arp_step ? 75.0f : 0.0f) + g_audio.lead * 40.0f, 0.0f, 200.0f);
+        DrawCircleV(positions[i], live_sz * 1.4f, glow);
+        Color n_col = is_arp_step ? MRUI_COL_TEXT : colors[i];
         switch (shape_mode)
         {
-            case 0: DrawCircleV(positions[i], blade_size, colors[i]); DrawCircleLines((int)positions[i].x, (int)positions[i].y, blade_size, MRUI_COL_TEXT); break;
-            case 1: DrawPoly(positions[i], sides, blade_size, rot, colors[i]); DrawPolyLinesEx(positions[i], sides, blade_size, rot, 1.3f, MRUI_COL_TEXT); break;
-            case 2: draw_star_poly(positions[i], sides, blade_size, blade_size * 0.45f, rot, colors[i]); break;
-            default: DrawRing(positions[i], blade_size * 0.56f, blade_size, 0, 360, 22, colors[i]); break;
+            case 0: DrawCircleV(positions[i], live_sz, n_col); DrawCircleLines((int)positions[i].x, (int)positions[i].y, live_sz, MRUI_COL_TEXT); break;
+            case 1: DrawPoly(positions[i], sides, live_sz, rot, n_col); DrawPolyLinesEx(positions[i], sides, live_sz, rot, 1.3f, MRUI_COL_TEXT); break;
+            case 2: draw_star_poly(positions[i], sides, live_sz, live_sz * 0.45f, rot, n_col); break;
+            default: DrawRing(positions[i], live_sz * 0.56f, live_sz, 0, 360, 22, n_col); break;
         }
     }
 
@@ -1626,9 +1725,9 @@ static void draw_game_screen(AppState *state, int sw, int sh)
     if (show_grid)
     {
         Vector2 c = { sw * 0.5f + shake_off.x * 0.25f, sh * 0.5f + shake_off.y * 0.25f };
-        Color gc = { 24, 34, 50, 145 };
+        Color gc = { 24, 36, 54, (unsigned char)mrui_clampf(130.0f + g_audio.snare * 70.0f, 0.0f, 240.0f) };
         for (float rr = 80.0f; rr < fmaxf((float)sw, (float)sh) * 0.7f; rr += 80.0f)
-            DrawCircleLines((int)c.x, (int)c.y, rr, gc);
+            DrawCircleLines((int)c.x, (int)c.y, rr + g_audio.kick * 3.5f, gc);
         for (int a = 0; a < 12; a++)
         {
             float rad = (float)a * (PI / 6.0f);
@@ -1636,6 +1735,8 @@ static void draw_game_screen(AppState *state, int sw, int sh)
                        (Vector2){ c.x + cosf(rad) * 700.0f, c.y + sinf(rad) * 700.0f }, 1.0f, gc);
         }
     }
+
+    update_and_draw_beat_rings(ppos, GetFrameTime());
 
     for (int i = 0; i < MAX_GEMS; i++)
     {
@@ -1649,23 +1750,26 @@ static void draw_game_screen(AppState *state, int sw, int sh)
     {
         const int segs = 96;
         Vector2 prev = { 0 };
+        float live_wamp = wave_amp * (1.0f + g_audio.lead * 0.20f + g_audio.kick * 0.10f);
         for (int s = 0; s <= segs; s++)
         {
             float t = (float)s / (float)segs;
             float theta = t * 2.0f * PI;
-            float r = wave_amp * (0.76f + 0.24f * sinf((float)wave_freq * theta + state->sim_time * 1.5f));
+            float r = live_wamp * (0.76f + 0.24f * sinf((float)wave_freq * theta + state->sim_time * 1.5f));
             Vector2 pt = { ppos.x + cosf(theta) * r, ppos.y + sinf(theta) * r };
             if (s > 0)
             {
                 Color wc = rainbow ? ColorFromHSV(fmodf(ship_hsv.x + t * 360.0f, 360.0f), 0.75f, 0.95f) : ship_col;
-                wc.a = 105;
-                DrawLineEx(prev, pt, 1.5f, wc);
+                wc.a = (unsigned char)mrui_clampf(95.0f + g_audio.lead * 95.0f, 0.0f, 240.0f);
+                DrawLineEx(prev, pt, 1.4f + g_audio.lead * 1.4f, wc);
             }
             prev = pt;
         }
     }
 
-    DrawCircleLines((int)ppos.x, (int)ppos.y, orbit_radius, (Color){ 60, 88, 124, 90 });
+    Color gscope = ship_col; gscope.a = (unsigned char)mrui_clampf(55.0f + g_audio.energy * 95.0f, 0.0f, 180.0f);
+    draw_circular_oscilloscope(ppos, orbit_radius + g_audio.kick * 8.0f, 16.0f + g_audio.kick * 8.0f, gscope);
+    DrawCircleLines((int)ppos.x, (int)ppos.y, orbit_radius + g_audio.kick * 8.0f, (Color){ 60, 88, 124, 90 });
     int nb = (blade_count < 1) ? 1 : (blade_count > 128 ? 128 : blade_count);
     Vector2 bpos[128];
     Color   bcol[128];
@@ -1844,30 +1948,67 @@ static void draw_game_screen(AppState *state, int sw, int sh)
     draw_levelup_pie(h, sw, sh);
 }
 
-/* ---------- Procedural 4-Channel 8-Bit Chiptune Synthesizer ---------- */
+/* ---------- Compositional Multi-Section 5-Channel Chiptune Engine ---------- */
 
 #define CHIP_SAMPLE_RATE 44100
 #define CHIP_BUF_SAMPLES 1024
+#define CHIP_DELAY_LEN   11025  /* ~250ms chiptune echo ring buffer */
 
 typedef struct {
-    bool        ready;
-    AudioStream stream;
-    short       pcm[CHIP_BUF_SAMPLES];
-    double      step_phase;
-    int         step;
-    float       lead_phase;
-    float       arp_phase;
-    float       bass_phase;
-    float       kick_phase;
-    float       lead_env;
-    float       arp_env;
-    float       kick_env;
-    float       snare_env;
-    float       hat_env;
-    float       lead_freq;
-    float       arp_freq;
-    float       bass_freq;
+    int root;      /* bass root MIDI note */
+    int notes[4];  /* voice-led 7th/9th chord tones */
+    bool dominant; /* uses G# harmonic minor leading tone */
+} ChipChord;
+
+typedef struct {
+    bool         ready;
+    AudioStream  stream;
+    short        pcm[CHIP_BUF_SAMPLES];
+    float        echo_buf[CHIP_DELAY_LEN];
+    int          echo_pos;
+
+    /* Sequencer & song form */
+    double       step_phase;
+    int          step_in_section;  /* 0..63 (4 bars of 16th notes) */
+    int          form_pos;         /* position in song form */
+    int          section;          /* 0=Verse A, 1=Verse A', 2=Chorus B, 3=Bridge C */
+    int          arp_mode;         /* 0=Up, 1=UpDown, 2=Broken, 3=Shimmer */
+    int          fill_style;       /* 0..2 randomized phrase-end drum fill */
+    int          pass_count;
+
+    /* Channel 1: Expressive Pulse Lead (variable duty + delayed vibrato + glide) */
+    float        lead_phase;
+    float        lead_freq;
+    float        lead_target_freq;
+    float        lead_env;
+    float        lead_age;         /* seconds since note trigger (for delayed vibrato) */
+    float        lead_duty;
+
+    /* Channel 2: Voice-led Counter-Melody / Arp */
+    float        arp_phase;
+    float        arp_freq;
+    float        arp_env;
+    float        arp_duty;
+
+    /* Channel 3: Walking NES 4-bit Triangle Bass */
+    float        bass_phase;
+    float        bass_freq;
+    float        bass_env;
+
+    /* Channel 4: Drums + Toms + Crash */
+    float        kick_phase;
+    float        kick_env;
+    float        snare_env;
+    float        snare_tone_phase;
+    float        hat_env;
+    float        crash_env;
+    float        tom_phase;
+    float        tom_freq;
+    float        tom_env;
+
+    /* PRNG & LFSR noise */
     unsigned int lfsr;
+    unsigned int rng;
 } ChiptuneSynth;
 
 static ChiptuneSynth g_chip = { 0 };
@@ -1877,12 +2018,44 @@ static float midi_to_hz(int note)
     return 440.0f * powf(2.0f, (float)(note - 69) / 12.0f);
 }
 
+static unsigned int chip_rand(void)
+{
+    if (g_chip.rng == 0) g_chip.rng = 0x13579BDFu;
+    g_chip.rng ^= g_chip.rng << 13;
+    g_chip.rng ^= g_chip.rng >> 17;
+    g_chip.rng ^= g_chip.rng << 5;
+    return g_chip.rng;
+}
+
+static float chip_randf(void)
+{
+    return (float)(chip_rand() & 0xFFFFu) / 65535.0f;
+}
+
 static float chip_lfsr_next(void)
 {
     if (g_chip.lfsr == 0) g_chip.lfsr = 0x7FFFu;
     unsigned int bit = ((g_chip.lfsr ^ (g_chip.lfsr >> 1)) & 1u);
     g_chip.lfsr = (g_chip.lfsr >> 1) | (bit << 14);
     return (g_chip.lfsr & 1u) ? 1.0f : -1.0f;
+}
+
+/* Snap any MIDI note to the active A natural minor (or harmonic minor on V7) scale */
+static int snap_to_a_minor(int note, bool harmonic_dominant)
+{
+    static const int NAT_MINOR[7]  = { 0, 2, 3, 5, 7, 8, 10 };
+    static const int HARM_MINOR[7] = { 0, 2, 3, 5, 7, 8, 11 };
+    const int *scale = harmonic_dominant ? HARM_MINOR : NAT_MINOR;
+    int rel = note - 57; /* A3 = 57 */
+    int oct = (rel >= 0) ? (rel / 12) : ((rel - 11) / 12);
+    int pc  = rel - oct * 12;
+    int best = scale[0], best_d = 99;
+    for (int i = 0; i < 7; i++)
+    {
+        int d = abs(pc - scale[i]);
+        if (d < best_d) { best_d = d; best = scale[i]; }
+    }
+    return 57 + oct * 12 + best;
 }
 
 static void update_chiptune_audio(MarshalHandleHeader *h)
@@ -1901,6 +2074,9 @@ static void update_chiptune_audio(MarshalHandleHeader *h)
         g_chip.stream = LoadAudioStream(CHIP_SAMPLE_RATE, 16, 1);
         PlayAudioStream(g_chip.stream);
         g_chip.lfsr = 0x5A3Cu;
+        g_chip.rng  = 0x2468ACE1u ^ (unsigned int)GetRandomValue(1, 99999);
+        g_chip.lead_duty = 0.25f;
+        g_chip.arp_duty  = 0.125f;
         g_chip.ready = true;
     }
 
@@ -1911,121 +2087,399 @@ static void update_chiptune_audio(MarshalHandleHeader *h)
     {
         memset(g_chip.pcm, 0, sizeof(g_chip.pcm));
         UpdateAudioStream(g_chip.stream, g_chip.pcm, CHIP_BUF_SAMPLES);
+        g_audio.kick *= 0.85f; g_audio.snare *= 0.85f; g_audio.lead *= 0.85f;
+        g_audio.arp *= 0.85f;  g_audio.bass *= 0.85f;  g_audio.energy *= 0.85f;
+        memset(g_audio.scope, 0, sizeof(g_audio.scope));
         return;
     }
 
-    /* 4-bar (64 sixteenth-note) cosmic arcade chiptune in A minor: Am -> F -> C -> G */
-    static const int CHORDS[4][3] = {
-        { 57, 60, 64 }, /* Am */
-        { 53, 57, 60 }, /* F  */
-        { 48, 52, 55 }, /* C  */
-        { 55, 59, 62 }  /* G  */
+    /*
+     * 4 Harmonically Distinct Sections (8 half-bar chord slots each = 4 bars):
+     * Voice-led 7th & 9th voicings around A3-E5 for smooth harmonic motion.
+     */
+    static const ChipChord PROG[4][8] = {
+        /* Section 0 — Verse A: Am7 -> Fmaj7 -> Dm9 -> E7 (classic minor turnaround) */
+        {
+            { 45, { 57, 60, 64, 67 }, false }, { 45, { 57, 60, 64, 67 }, false },
+            { 41, { 57, 60, 64, 65 }, false }, { 41, { 57, 60, 64, 65 }, false },
+            { 38, { 57, 60, 62, 64 }, false }, { 38, { 57, 60, 62, 64 }, false },
+            { 40, { 56, 59, 62, 64 }, true  }, { 40, { 56, 59, 64, 68 }, true  }
+        },
+        /* Section 1 — Verse A': Am7 -> Cadd9 -> G6 -> Fmaj7 / E7 (brighter lift) */
+        {
+            { 45, { 57, 60, 64, 67 }, false }, { 45, { 57, 60, 64, 69 }, false },
+            { 48, { 55, 60, 62, 64 }, false }, { 48, { 55, 60, 64, 67 }, false },
+            { 43, { 55, 59, 62, 64 }, false }, { 43, { 55, 59, 62, 67 }, false },
+            { 41, { 57, 60, 64, 65 }, false }, { 40, { 56, 59, 62, 68 }, true  }
+        },
+        /* Section 2 — Chorus B: "Royal Road" Fmaj7 -> G6 -> Em7 -> Am7 (soaring climax) */
+        {
+            { 41, { 57, 60, 64, 69 }, false }, { 41, { 57, 60, 65, 69 }, false },
+            { 43, { 59, 62, 64, 67 }, false }, { 43, { 59, 62, 67, 71 }, false },
+            { 40, { 59, 62, 64, 67 }, false }, { 40, { 59, 64, 67, 71 }, false },
+            { 45, { 57, 60, 64, 69 }, false }, { 45, { 60, 64, 67, 72 }, false }
+        },
+        /* Section 3 — Cosmic Bridge C: Circle of Fifths Dm7 -> G13 -> Cmaj7 -> Bdim7 / E7 */
+        {
+            { 38, { 57, 60, 62, 65 }, false }, { 38, { 57, 60, 65, 69 }, false },
+            { 43, { 57, 59, 62, 65 }, false }, { 43, { 59, 62, 64, 67 }, false },
+            { 48, { 55, 59, 60, 64 }, false }, { 48, { 59, 60, 64, 67 }, false },
+            { 47, { 56, 59, 62, 65 }, true  }, { 40, { 56, 59, 62, 68 }, true  }
+        }
     };
-    static const int BASS_ROOT[4] = { 45, 41, 36, 43 }; /* A2, F2, C2, G2 */
 
-    /* Catchy 64-step 8-bit lead melody (0 = rest) */
-    static const int LEAD_MELODY[64] = {
-        69,  0, 72,  0, 76,  0, 79, 76,   72,  0, 74,  0, 76,  0,  0,  0,
-        69,  0, 72,  0, 77,  0, 76, 72,   74,  0, 72,  0, 69,  0,  0,  0,
-        72,  0, 76,  0, 79,  0, 84, 79,   76,  0, 74,  0, 72,  0, 74,  0,
-        79,  0, 76,  0, 74,  0, 71,  0,   74,  0, 76,  0, 71,  0, 67,  0
+    /* 4 Distinct Composed Melodic Motifs (call-and-response, 0 = rest, -1 = sustain) */
+    static const int MOTIFS[4][64] = {
+        /* Verse A: moody rhythmic call-and-response */
+        {
+            69, -1, 72,  0, 76, -1, 74, 72,   74, -1, 72,  0, 69, -1,  0,  0,
+            69, -1, 72,  0, 77, -1, 76, 72,   76, -1,  0, 74, 72, -1,  0,  0,
+            74, -1, 77,  0, 81, -1, 79, 77,   76, -1, 74,  0, 72, -1, 74,  0,
+            76, -1,  0, 74, 72, -1, 71, -1,   68, -1, 71,  0, 76, -1,  0,  0
+        },
+        /* Verse A': brighter upward answer */
+        {
+            76, -1, 72,  0, 69,  0, 72, 74,   76, -1, 79, -1, 76, -1,  0,  0,
+            79, -1, 76,  0, 72,  0, 74, 76,   74, -1, 72, -1, 74, -1,  0,  0,
+            74, -1, 79,  0, 76, -1, 74, 71,   72, -1, 74,  0, 76, -1,  0,  0,
+            77, -1, 76,  0, 74,  0, 72,  0,   71, -1, 74,  0, 76, -1, 80,  0
+        },
+        /* Chorus B: heroic soaring arc */
+        {
+            81, -1,  0, 79, 77, -1, 76, 74,   76, -1, 79, -1, 81, -1,  0,  0,
+            83, -1,  0, 81, 79, -1, 76, 74,   76, -1,  0, 79, 83, -1,  0,  0,
+            84, -1, 83,  0, 79, -1, 76, -1,   79, -1, 83,  0, 84, -1, 86,  0,
+            88, -1, 84,  0, 81, -1, 79, 76,   81, -1,  0, 79, 76, -1,  0,  0
+        },
+        /* Bridge C: crystalline cosmic arpeggiated melody */
+        {
+            77, -1, 74,  0, 72,  0, 69, -1,   74, -1, 77,  0, 81, -1,  0,  0,
+            79, -1, 76,  0, 74,  0, 71, -1,   74, -1, 79,  0, 83, -1,  0,  0,
+            84, -1, 81,  0, 79,  0, 76, -1,   79, -1, 84,  0, 83, -1, 79,  0,
+            77, -1, 74,  0, 71,  0, 68, -1,   71, -1, 74,  0, 76, -1, 80, -1
+        }
     };
+
+    /* Song Form sequence: A -> A' -> B -> A' -> B -> C */
+    static const int SONG_FORM[6] = { 0, 1, 2, 1, 2, 3 };
 
     bool in_game = (g.screen == SCREEN_GAME && !g.game_over);
     bool is_boss = (in_game && g.boss_active);
-    float bpm = is_boss ? 150.0f : (in_game ? 138.0f : 116.0f);
+    float bpm = is_boss ? 148.0f : (in_game ? 136.0f : 112.0f);
     double samples_per_step = ((double)CHIP_SAMPLE_RATE * 60.0) / ((double)bpm * 4.0);
     const float inv_sr = 1.0f / (float)CHIP_SAMPLE_RATE;
+
+    /* Dotted-8th echo tap length synced to BPM */
+    int delay_samples = (int)(samples_per_step * 3.0);
+    if (delay_samples < 1000) delay_samples = 1000;
+    if (delay_samples >= CHIP_DELAY_LEN) delay_samples = CHIP_DELAY_LEN - 1;
+
+    float peak_kick = 0.0f, peak_snare = 0.0f, peak_hat = 0.0f, peak_lead = 0.0f, peak_arp = 0.0f, peak_crash = 0.0f;
+    bool  kick_triggered = false, crash_triggered = false;
 
     for (int i = 0; i < CHIP_BUF_SAMPLES; i++)
     {
         if (g_chip.step_phase <= 0.0)
         {
-            int s = g_chip.step & 63;
-            int bar = (s >> 4) & 3;
-            int sub = s & 15;
-
-            /* 1. Lead channel */
-            int note = LEAD_MELODY[s];
-            if (note > 0 && (in_game || (sub % 4 == 0)))
+            /* Section boundary: pick next section, duty cycle, arp pattern & fill style */
+            if (g_chip.step_in_section == 0)
             {
-                g_chip.lead_freq = midi_to_hz(note + (is_boss ? 12 : 0));
-                g_chip.lead_env  = in_game ? 1.0f : 0.65f;
+                if (is_boss)
+                    g_chip.section = (g_chip.pass_count & 1) ? 3 : 2; /* Boss alternates Chorus & Bridge */
+                else
+                    g_chip.section = SONG_FORM[g_chip.form_pos % 6];
+
+                /* Occasional probabilistic detour to Bridge or Chorus so it never feels rigid */
+                if (!is_boss && g_chip.pass_count > 1 && chip_randf() < 0.18f)
+                    g_chip.section = (int)(chip_rand() % 4);
+
+                g_chip.arp_mode   = (g_chip.section + (int)(chip_rand() % 2)) & 3;
+                g_chip.fill_style = (int)(chip_rand() % 3);
+                g_chip.lead_duty  = (g_chip.section == 2 || is_boss) ? 0.125f : (g_chip.section == 3 ? 0.50f : 0.25f);
+                g_chip.arp_duty   = (g_chip.section == 3) ? 0.25f : 0.125f;
+
+                /* Crash cymbal on Chorus or Bridge downbeat in combat */
+                if (in_game && (g_chip.section == 2 || g_chip.section == 3))
+                {
+                    g_chip.crash_env = 0.85f;
+                    crash_triggered = true;
+                }
+                else if (!in_game && g_chip.section == 2)
+                {
+                    crash_triggered = true;
+                }
             }
 
-            /* 2. Shimmering 16th-note chiptune arpeggio */
-            int arp_note = CHORDS[bar][s % 3] + (((s % 6) >= 3) ? 12 : 0);
-            g_chip.arp_freq = midi_to_hz(arp_note);
-            g_chip.arp_env  = 0.85f;
+            int sec  = g_chip.section;
+            int s    = g_chip.step_in_section;
+            int slot = (s >> 3) & 7;      /* half-bar chord slot 0..7 */
+            int sub  = s & 15;            /* 16th-note within bar */
+            bool last_bar = (s >= 48);
+            const ChipChord *ch = &PROG[sec][slot];
+            const ChipChord *next_ch = &PROG[sec][(slot + 1) & 7];
 
-            /* 3. Octave-bouncing NES triangle bass */
-            int bass_n = BASS_ROOT[bar] + ((sub & 2) ? 12 : 0);
-            g_chip.bass_freq = midi_to_hz(bass_n);
-
-            /* 4. Percussion */
-            if (in_game)
+            /* ---- 1. Expressive Lead with Musical Variations ---- */
+            int mnote = MOTIFS[sec][s];
+            if (mnote > 0)
             {
-                if (sub == 0 || sub == 8 || (is_boss && sub == 6) || sub == 10)
+                int play_note = mnote;
+                /* Subtle probabilistic ornamentation on repeats (never out of key!) */
+                if (g_chip.pass_count > 0)
+                {
+                    float r = chip_randf();
+                    if (r < 0.12f)
+                        play_note = snap_to_a_minor(mnote + 2, ch->dominant);   /* upper neighbor */
+                    else if (r < 0.20f)
+                        play_note = snap_to_a_minor(mnote - 2, ch->dominant);   /* lower neighbor */
+                    else if (r < 0.25f && sec == 2)
+                        play_note = mnote + 12;                                 /* octave lift in chorus */
+                }
+                /* In visualizer mode, keep the bridge/verse spacious & dreamy */
+                bool play_it = in_game || (sec == 2) || (sub % 2 == 0) || (chip_randf() < 0.7f);
+                if (play_it)
+                {
+                    float hz = midi_to_hz(play_note + (is_boss && sec == 2 ? 0 : 0));
+                    if (g_chip.lead_freq < 20.0f) g_chip.lead_freq = hz;
+                    g_chip.lead_target_freq = hz;
+                    /* Instant snap on most notes, occasional smooth portamento glide */
+                    if (chip_randf() > 0.22f) g_chip.lead_freq = hz;
+                    g_chip.lead_env = in_game ? 1.0f : 0.72f;
+                    g_chip.lead_age = 0.0f;
+                }
+            }
+            else if (mnote == 0)
+            {
+                /* Occasional subtle 16th-note passing grace note in combat */
+                if (in_game && (sub == 7 || sub == 15) && chip_randf() < 0.24f)
+                {
+                    int grace = ch->notes[chip_rand() % 4] + 12;
+                    g_chip.lead_freq = g_chip.lead_target_freq = midi_to_hz(grace);
+                    g_chip.lead_env  = 0.55f;
+                    g_chip.lead_age  = 0.0f;
+                }
+            }
+            /* Note: mnote == -1 sustains the previous note smoothly! */
+
+            /* ---- 2. Voice-Led Chiptune Arpeggio ---- */
+            int arp_idx = 0;
+            switch (g_chip.arp_mode)
+            {
+                case 0: arp_idx = s & 3; break;                                     /* Up: 0 1 2 3 */
+                case 1: { static const int ud[6] = {0,1,2,3,2,1}; arp_idx = ud[s % 6]; } break;
+                case 2: { static const int br[4] = {0,2,1,3}; arp_idx = br[s & 3]; } break;
+                default: arp_idx = (3 - (s & 3)); break;                            /* Down shimmer */
+            }
+            int arp_oct = ((sec == 2 || is_boss) && (sub >= 8) && (s & 1)) ? 12 : 0;
+            g_chip.arp_freq = midi_to_hz(ch->notes[arp_idx] + arp_oct);
+            g_chip.arp_env  = (sub % 4 == 0) ? 0.90f : 0.62f;
+
+            /* ---- 3. Melodic Walking / Syncopated Triangle Bass ---- */
+            int bass_n = ch->root;
+            if (sub == 0 || sub == 8)
+                bass_n = ch->root;
+            else if (sub == 4 || sub == 12)
+                bass_n = ch->root + 7;                  /* perfect 5th */
+            else if (sub == 6 || sub == 10)
+                bass_n = ch->root + 12;                 /* octave bounce */
+            else if (sub == 14 || sub == 15)
+            {
+                /* Chromatic / diatonic approach note leading into next bar's root! */
+                int step_dir = (next_ch->root >= ch->root) ? -1 : 1;
+                bass_n = next_ch->root + step_dir;
+            }
+            else if (sub == 2)
+                bass_n = ch->root + (in_game ? 12 : 0);
+
+            if (in_game || (sub % 2 == 0))
+            {
+                g_chip.bass_freq = midi_to_hz(bass_n);
+                g_chip.bass_env  = (sub % 4 == 0) ? 1.0f : 0.78f;
+            }
+
+            /* ---- 4. Dynamic Percussion + Phrase-End Drum Fills ---- */
+            bool is_fill = (last_bar && sub >= 8 && (in_game || sec == 3));
+            if (is_fill)
+            {
+                /* Descending 8-bit tom / snare fill into next section */
+                if (g_chip.fill_style == 0)
+                {
+                    if (sub == 8 || sub == 10 || sub == 12 || sub == 14)
+                    {
+                        g_chip.tom_freq = 260.0f - (float)(sub - 8) * 22.0f;
+                        g_chip.tom_env  = 0.95f;
+                    }
+                    if (sub == 15) g_chip.snare_env = 0.9f;
+                }
+                else if (g_chip.fill_style == 1)
+                {
+                    if (sub >= 12) { g_chip.snare_env = 0.55f + (float)(sub - 12) * 0.14f; }
+                    if (sub == 8 || sub == 11) { g_chip.kick_env = 0.95f; g_chip.kick_phase = 0.0f; }
+                }
+                else
+                {
+                    if ((sub & 1) == 0)
+                    {
+                        g_chip.tom_freq = 220.0f - (float)(sub - 8) * 18.0f;
+                        g_chip.tom_env  = 0.85f;
+                    }
+                    else g_chip.snare_env = 0.65f;
+                }
+            }
+            else if (in_game)
+            {
+                if (sub == 0 || sub == 8 || (sec == 2 && sub == 10) || (is_boss && sub == 6))
                 {
                     g_chip.kick_env = 1.0f;
                     g_chip.kick_phase = 0.0f;
+                    kick_triggered = true;
                 }
                 if (sub == 4 || sub == 12)
                     g_chip.snare_env = 1.0f;
-                if ((sub & 1) == 1)
-                    g_chip.hat_env = 0.65f;
+                else if ((sub == 15 || sub == 7) && chip_randf() < 0.25f)
+                    g_chip.snare_env = 0.35f; /* ghost snare */
+
+                if ((sub & 1) == 1 || is_boss)
+                    g_chip.hat_env = (sub % 4 == 2) ? 0.72f : 0.42f;
             }
             else
             {
-                /* Chill cosmic pulse in visualizer */
-                if (sub == 0 || sub == 8) { g_chip.kick_env = 0.55f; g_chip.kick_phase = 0.0f; }
-                if (sub == 2 || sub == 6 || sub == 10 || sub == 14) g_chip.hat_env = 0.30f;
+                /* Visualizer: gentle pulse; Bridge breaks down to pure airy arps + bass */
+                if (sec != 3)
+                {
+                    if (sub == 0 || (sec == 2 && sub == 8)) { g_chip.kick_env = 0.48f; g_chip.kick_phase = 0.0f; kick_triggered = true; }
+                    if (sub == 2 || sub == 6 || sub == 10 || sub == 14) g_chip.hat_env = 0.26f;
+                }
             }
 
-            g_chip.step = (g_chip.step + 1) & 63;
+            g_chip.step_in_section++;
+            if (g_chip.step_in_section >= 64)
+            {
+                g_chip.step_in_section = 0;
+                g_chip.form_pos++;
+                g_chip.pass_count++;
+            }
             g_chip.step_phase += samples_per_step;
         }
         g_chip.step_phase -= 1.0;
 
-        /* Oscillators */
-        /* Lead: 25% duty NES pulse with subtle vibrato */
-        float vib = 1.0f + 0.004f * sinf((float)g_chip.step * 0.5f + (float)i * 0.001f);
+        /* ---- Audio Sample Synthesis ---- */
+        /* Smooth lead portamento + delayed vibrato (swells in after 90ms) */
+        g_chip.lead_freq += (g_chip.lead_target_freq - g_chip.lead_freq) * 0.008f;
+        g_chip.lead_age  += inv_sr;
+        float vib_depth = mrui_clampf((g_chip.lead_age - 0.09f) * 3.5f, 0.0f, 1.0f) * 0.0075f;
+        float vib = 1.0f + vib_depth * sinf(g_chip.lead_age * 36.0f);
         g_chip.lead_phase = fmodf(g_chip.lead_phase + g_chip.lead_freq * vib * inv_sr, 1.0f);
-        float s_lead = ((g_chip.lead_phase < 0.25f) ? 1.0f : -1.0f) * g_chip.lead_env * 0.22f;
+        float s_lead = ((g_chip.lead_phase < g_chip.lead_duty) ? 1.0f : -1.0f) * g_chip.lead_env * 0.21f;
 
-        /* Arp: 12.5% nasal pulse */
+        /* Dotted-8th chiptune echo on Lead */
+        int read_idx = (g_chip.echo_pos - delay_samples + CHIP_DELAY_LEN) % CHIP_DELAY_LEN;
+        float echo_out = g_chip.echo_buf[read_idx];
+        g_chip.echo_buf[g_chip.echo_pos] = s_lead + echo_out * 0.34f;
+        g_chip.echo_pos = (g_chip.echo_pos + 1) % CHIP_DELAY_LEN;
+
+        /* Voice-led Arp */
         g_chip.arp_phase = fmodf(g_chip.arp_phase + g_chip.arp_freq * inv_sr, 1.0f);
-        float s_arp = ((g_chip.arp_phase < 0.125f) ? 1.0f : -1.0f) * g_chip.arp_env * 0.14f;
+        float s_arp = ((g_chip.arp_phase < g_chip.arp_duty) ? 1.0f : -1.0f) * g_chip.arp_env * 0.12f;
 
-        /* Bass: 4-bit quantized NES triangle wave */
+        /* 4-bit quantized NES Triangle Bass */
         g_chip.bass_phase = fmodf(g_chip.bass_phase + g_chip.bass_freq * inv_sr, 1.0f);
         float tri = 4.0f * fabsf(g_chip.bass_phase - 0.5f) - 1.0f;
         tri = roundf(tri * 7.5f) / 7.5f;
-        float s_bass = tri * 0.28f;
+        float s_bass = tri * g_chip.bass_env * 0.28f;
 
-        /* Drums */
-        float kick_hz = 44.0f + 125.0f * g_chip.kick_env * g_chip.kick_env;
+        /* Drums: Kick, Snare (noise + body), Hat, Tom, Crash */
+        float kick_hz = 42.0f + 130.0f * g_chip.kick_env * g_chip.kick_env;
         g_chip.kick_phase = fmodf(g_chip.kick_phase + kick_hz * inv_sr, 1.0f);
-        float s_kick = sinf(g_chip.kick_phase * 2.0f * PI) * g_chip.kick_env * 0.36f;
+        float s_kick = sinf(g_chip.kick_phase * 2.0f * PI) * g_chip.kick_env * 0.34f;
 
+        float tom_hz = g_chip.tom_freq * (0.55f + 0.45f * g_chip.tom_env);
+        g_chip.tom_phase = fmodf(g_chip.tom_phase + tom_hz * inv_sr, 1.0f);
+        float s_tom = sinf(g_chip.tom_phase * 2.0f * PI) * g_chip.tom_env * 0.24f;
+
+        g_chip.snare_tone_phase = fmodf(g_chip.snare_tone_phase + 195.0f * inv_sr, 1.0f);
         float noise = chip_lfsr_next();
-        float s_snare = noise * g_chip.snare_env * 0.22f;
-        float s_hat   = noise * g_chip.hat_env * 0.10f;
+        float s_snare = (noise * 0.72f + sinf(g_chip.snare_tone_phase * 2.0f * PI) * 0.28f) * g_chip.snare_env * 0.22f;
+        float s_hat   = noise * g_chip.hat_env * 0.09f;
+        float s_crash = noise * g_chip.crash_env * 0.14f;
 
         /* Envelopes */
-        g_chip.lead_env  *= 0.99982f;
-        g_chip.arp_env   *= 0.99955f;
-        g_chip.kick_env  *= 0.99905f;
-        g_chip.snare_env *= 0.99920f;
-        g_chip.hat_env   *= 0.99780f;
+        g_chip.lead_env  *= 0.99990f;
+        g_chip.arp_env   *= 0.99945f;
+        g_chip.bass_env  *= 0.99988f;
+        g_chip.kick_env  *= 0.99900f;
+        g_chip.tom_env   *= 0.99925f;
+        g_chip.snare_env *= 0.99915f;
+        g_chip.hat_env   *= 0.99770f;
+        g_chip.crash_env *= 0.99985f;
 
-        /* Mix + soft clip */
-        float mix = (s_lead + s_arp + s_bass + s_kick + s_snare + s_hat) * volume;
-        mix = mrui_clampf(mix, -0.95f, 0.95f);
-        g_chip.pcm[i] = (short)(mix * 32000.0f);
+        /* Mix + gentle soft saturation */
+        float mix = (s_lead + echo_out * 0.36f + s_arp + s_bass + s_kick + s_tom + s_snare + s_hat + s_crash) * volume;
+        mix = tanhf(mix);
+        g_chip.pcm[i] = (short)(mix * 31000.0f);
+
+        if (g_chip.kick_env  > peak_kick)  peak_kick  = g_chip.kick_env;
+        if (g_chip.snare_env > peak_snare) peak_snare = g_chip.snare_env;
+        if (g_chip.hat_env   > peak_hat)   peak_hat   = g_chip.hat_env;
+        if (g_chip.lead_env  > peak_lead)  peak_lead  = g_chip.lead_env;
+        if (g_chip.arp_env   > peak_arp)   peak_arp   = g_chip.arp_env;
+        if (g_chip.crash_env > peak_crash) peak_crash = g_chip.crash_env;
     }
 
     UpdateAudioStream(g_chip.stream, g_chip.pcm, CHIP_BUF_SAMPLES);
+
+    /* Publish smooth audio-reactive envelopes & live 128-point oscilloscope to visuals */
+    g_audio.kick    = mrui_lerpf(g_audio.kick,  peak_kick,  0.55f);
+    g_audio.snare   = mrui_lerpf(g_audio.snare, peak_snare, 0.55f);
+    g_audio.hat     = mrui_lerpf(g_audio.hat,   peak_hat,   0.50f);
+    g_audio.lead    = mrui_lerpf(g_audio.lead,  peak_lead,  0.40f);
+    g_audio.arp     = mrui_lerpf(g_audio.arp,   peak_arp,   0.50f);
+    g_audio.bass    = mrui_lerpf(g_audio.bass,  g_chip.bass_env, 0.40f);
+    g_audio.crash   = mrui_lerpf(g_audio.crash, peak_crash, 0.45f);
+    g_audio.energy  = mrui_clampf(g_audio.kick * 0.45f + g_audio.snare * 0.35f + g_audio.lead * 0.35f, 0.0f, 1.0f);
+    g_audio.step    = g_chip.step_in_section;
+    g_audio.section = g_chip.section;
+
+    int stride = CHIP_BUF_SAMPLES / AUDIO_SCOPE_N;
+    float norm_v = (volume > 0.05f) ? (1.0f / volume) : 1.0f;
+    for (int k = 0; k < AUDIO_SCOPE_N; k++)
+    {
+        float s = ((float)g_chip.pcm[k * stride] / 31000.0f) * norm_v;
+        g_audio.scope[k] = mrui_lerpf(g_audio.scope[k], mrui_clampf(s, -1.0f, 1.0f), 0.65f);
+    }
+
+    if (kick_triggered)
+        spawn_beat_ring(24.0f, 360.0f, 2.2f, MRUI_COL_CYAN);
+    if (crash_triggered)
+        spawn_beat_ring(30.0f, 540.0f, 4.0f, MRUI_COL_AMBER);
+}
+
+/* ---------- Auto-Save (every 5s, atomic rename + live timing) ---------- */
+
+#define AUTOSAVE_INTERVAL_SEC 5.0f
+
+static float  g_autosave_timer = 0.0f;
+static float  g_autosave_flash = 0.0f;
+static double g_last_save_us   = -1.0;
+
+static bool autosave_config(MarshalHandleHeader *h, const MarshalUiState *ui, double *out_us)
+{
+    if (h == NULL || ui == NULL || ui->config_filename[0] == '\0')
+        return false;
+
+    char cfg_path[512];
+    char tmp_path[520];
+    snprintf(cfg_path, sizeof(cfg_path), "%s%s", GetApplicationDirectory(), ui->config_filename);
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", cfg_path);
+
+    double t0 = GetTime();
+    bool ok = marshal_handle_write_to_file(h, tmp_path) ? true : false;
+    if (ok && rename(tmp_path, cfg_path) != 0)
+        ok = marshal_handle_write_to_file(h, cfg_path) ? true : false;
+    double elapsed_us = (GetTime() - t0) * 1e6;
+
+    if (ok && out_us != NULL)
+        *out_us = elapsed_us;
+    return ok;
 }
 
 /* ---------- Hot-Reloadable Entrypoints ---------- */
@@ -2068,6 +2522,17 @@ void app_frame(AppState *state)
     int sh = GetScreenHeight();
     float dt = fminf(GetFrameTime(), 0.05f);
 
+    /* Periodic auto-save every 5 seconds */
+    g_autosave_timer += dt;
+    if (g_autosave_flash > 0.0f)
+        g_autosave_flash = fmaxf(0.0f, g_autosave_flash - dt);
+    if (g_autosave_timer >= AUTOSAVE_INTERVAL_SEC)
+    {
+        g_autosave_timer = 0.0f;
+        if (autosave_config(state->config, &state->ui, &g_last_save_us))
+            g_autosave_flash = 0.8f;
+    }
+
     if (g.screen == SCREEN_GAME && state->ui.active_text_member == -1)
     {
         if (IsKeyPressed(KEY_P) && !g.game_over && !g.levelup_open)
@@ -2100,7 +2565,14 @@ void app_frame(AppState *state)
         sw, sh
     );
 
-    DrawText(TextFormat("M: Music | HOT #%d (F6)", state->reload_count), sw - 185, sh - 22, 12, MRUI_COL_TEXT_DIM);
+    const char *right_hud = (g_last_save_us >= 0.0)
+        ? ((g_last_save_us >= 1000.0)
+            ? TextFormat("SAVED %.2fms | M: Music | HOT #%d (F6)", g_last_save_us * 0.001, state->reload_count)
+            : TextFormat("SAVED %.0fus | M: Music | HOT #%d (F6)", g_last_save_us, state->reload_count))
+        : TextFormat("M: Music | HOT #%d (F6)", state->reload_count);
+    Color hud_col = (g_autosave_flash > 0.0f) ? MRUI_COL_OK : MRUI_COL_TEXT_DIM;
+    int rh_w = MeasureText(right_hud, 12);
+    DrawText(right_hud, sw - rh_w - 16, sh - 22, 12, hud_col);
 
     EndDrawing();
 }
@@ -2117,6 +2589,7 @@ void app_shutdown(AppState *state)
 
     if (state->config != NULL)
     {
+        autosave_config(state->config, &state->ui, NULL);
         marshal_handle_free(state->config);
         state->config = NULL;
     }
